@@ -45,3 +45,10 @@ If the service is busy, TaskForge retries automatically; if a run still fails, w
 
 ## Base commit
 click 8.4.2, b2e30a175449cfda909ee4fbf4a29a6a071cad53
+
+## Sharing a public link
+Set an access code before starting the server, then start a tunnel:
+
+    export RUN_TOKEN=your-secret-code
+    python -m taskforge.server
+    cloudflared tunnel --url http://127.0.0.1:8000
