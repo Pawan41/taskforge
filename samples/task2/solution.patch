@@ -1,0 +1,65 @@
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -24,6 +24,7 @@
+ from ._utils import FLAG_NEEDS_VALUE
+ from ._utils import UNSET
+ from .exceptions import Abort
++from .exceptions import BadOptionUsage
+ from .exceptions import BadParameter
+ from .exceptions import ClickException
+ from .exceptions import Exit
+@@ -1323,6 +1324,32 @@
+             if value is UNSET:
+                 ctx.params[name] = None
+ 
++        for param in self.get_params(ctx):
++            if not isinstance(param, Option) or not param.mutually_exclusive:
++                continue
++            src = ctx.get_parameter_source(param.name)
++            if src is None or src == ParameterSource.DEFAULT:
++                continue
++            for target_name in param.mutually_exclusive:
++                target_src = ctx.get_parameter_source(target_name)
++                if target_src is not None and target_src != ParameterSource.DEFAULT:
++                    if not ctx.resilient_parsing:
++                        opt_str = param.opts[0] if param.opts else (param.name or "")
++                        target_param = next(
++                            (p for p in self.get_params(ctx) if p.name == target_name),
++                            None,
++                        )
++                        target_str = (
++                            target_param.opts[0]
++                            if target_param and getattr(target_param, "opts", None)
++                            else target_name
++                        )
++                        raise BadOptionUsage(
++                            opt_str,
++                            f"Option {opt_str!r} is mutually exclusive with {target_str!r}.",
++                            ctx=ctx,
++                        )
++
+         if args and not ctx.allow_extra_args and not ctx.resilient_parsing:
+             ctx.fail(
+                 ngettext(
+@@ -2899,6 +2926,7 @@
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        mutually_exclusive: str | cabc.Sequence[str] | None = None,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+@@ -3022,6 +3050,13 @@
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
++
++        if mutually_exclusive is None:
++            self.mutually_exclusive: tuple[str, ...] = ()
++        elif isinstance(mutually_exclusive, str):
++            self.mutually_exclusive = (mutually_exclusive,)
++        else:
++            self.mutually_exclusive = tuple(mutually_exclusive)
+ 
+         if __debug__:
+             if deprecated and prompt:

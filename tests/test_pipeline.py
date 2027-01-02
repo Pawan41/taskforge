@@ -43,3 +43,29 @@ def test_rejects_after_retry_limit(tmp_path):
     state = pipeline.run(ROOT / "click", tmp_path, "demo",
                          ask=scripted([plan] + [useless] * pipeline.MAX_ATTEMPTS))
     assert state["status"] == "rejected", state
+
+
+def test_instruction_must_name_new_parameters():
+    task = {"instruction": "Add exclusive options.", "edits": [{"replace": "shiny_flag=None"}],
+            "tests": "f(shiny_flag=1)"}
+    assert pipeline.unnamed(ROOT / "click", task) == ["shiny_flag"]
+
+
+def test_solver_gets_another_try_when_edits_do_not_apply(tmp_path):
+    plan = {"title": "demo", "symbols": []}
+    good = {"instruction": "Add taskforge_demo() returning 42.", "edits": EDITS, "tests": TESTS}
+    wrong = {"edits": [dict(EDITS[0], find="no such text")]}
+    ask = scripted([plan, good, {"symbols": []}, wrong, {"edits": EDITS}])
+    state = pipeline.run(ROOT / "click", tmp_path, "demo", ask=ask)
+    assert state["result"]["score"] == 1.0, state
+
+
+def test_saved_run_picks_newest_scored_run(tmp_path, monkeypatch):
+    from taskforge import server
+
+    for name, run in [("task1", {"status": "done", "result": {"score": 1.0}}),
+                      ("task2", {"status": "done", "result": {"score": "not scored"}})]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.json").write_text(json.dumps(run))
+    monkeypatch.setattr(server, "SAMPLES", tmp_path)
+    assert server.saved_run()["saved"] == "task1"

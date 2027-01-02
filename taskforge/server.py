@@ -10,6 +10,7 @@ from . import pipeline
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
+SAMPLES = ROOT / "samples"
 REPO = Path(os.environ.get("TASKFORGE_REPO", ROOT / "click"))
 TOKEN = os.environ.get("RUN_TOKEN", "")
 busy = threading.Lock()
@@ -21,6 +22,19 @@ def start(run_id):
         pipeline.run(REPO, RUNS / run_id, IDEA)
     finally:
         busy.release()
+
+
+def saved_run():
+    """The newest finished and scored run kept in samples/."""
+    for file in sorted(SAMPLES.glob("*/run.json"), reverse=True):
+        try:
+            run = json.loads(file.read_text())
+        except ValueError:
+            continue
+        score = run.get("result", {}).get("score")
+        if run.get("status") == "done" and isinstance(score, (int, float)):
+            return dict(run, saved=file.parent.name)
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,6 +50,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             page = (Path(__file__).parent / "index.html").read_bytes()
             return self.reply(200, page, "text/html; charset=utf-8")
+        if self.path == "/saved":
+            run = saved_run()
+            return self.reply(200 if run else 404, run or {"error": "No saved run yet"})
         run_id = self.path.removeprefix("/runs/")
         file = RUNS / run_id / "run.json"
         if run_id.isalnum() and file.is_file():

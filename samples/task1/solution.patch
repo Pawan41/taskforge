@@ -1,0 +1,63 @@
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1310,6 +1310,42 @@
+         for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+             _, args = param.handle_parse_result(ctx, opts, args)
+ 
++        if not ctx.resilient_parsing:
++            from .exceptions import BadOptionUsage
++
++            for param in self.get_params(ctx):
++                if not isinstance(param, Option) or not param.mutually_exclusive:
++                    continue
++                src = ctx.get_parameter_source(param.name)
++                if src is None or src == ParameterSource.DEFAULT:
++                    continue
++                for other_name in param.mutually_exclusive:
++                    if other_name == param.name:
++                        continue
++                    other_src = ctx.get_parameter_source(other_name)
++                    if other_src is not None and other_src != ParameterSource.DEFAULT:
++                        other_param = next(
++                            (p for p in self.get_params(ctx) if p.name == other_name),
++                            None,
++                        )
++                        param_display = (
++                            param.opts[0] if param.opts else (param.name or "")
++                        )
++                        if other_param is not None:
++                            other_opts = getattr(other_param, "opts", None)
++                            other_display = (
++                                other_opts[0]
++                                if other_opts
++                                else (other_param.name or "")
++                            )
++                        else:
++                            other_display = other_name
++                        raise BadOptionUsage(
++                            param_display,
++                            f"Option {param_display!r} is mutually exclusive with {other_display!r}.",
++                            ctx=ctx,
++                        )
++
+         # We now have all parameters' values into `ctx.params`, but the data may contain
+         # the `UNSET` sentinel.
+         # Convert `UNSET` to `None` to ensure that the user doesn't see `UNSET`.
+@@ -2899,6 +2935,7 @@
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        mutually_exclusive: cabc.Iterable[str] | None = None,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+@@ -3022,6 +3059,9 @@
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
++        self.mutually_exclusive: tuple[str, ...] = (
++            tuple(mutually_exclusive) if mutually_exclusive is not None else ()
++        )
+ 
+         if __debug__:
+             if deprecated and prompt:

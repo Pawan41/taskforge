@@ -11,33 +11,45 @@ li.fail{color:#b00020}
 <p>Checks whether an AI model can really write code.</p>
 <input id="token" type="password" placeholder="Access code (if set)">
 <button id="go">Start a run</button>
+<button id="saved">View a saved run</button>
 <p id="status"></p><ol id="steps"></ol>
 <h2 id="score"></h2><pre id="task" hidden></pre>
 <script>
 const $ = id => document.getElementById(id);
+let timer;
 $("go").onclick = async () => {
   const res = await fetch("/run", {method: "POST", headers: {"X-Run-Token": $("token").value}});
   const data = await res.json();
   if (!res.ok) return $("status").textContent = data.error;
-  $("go").disabled = true; $("score").textContent = ""; $("task").hidden = true;
+  $("go").disabled = true; $("saved").disabled = true; $("score").textContent = ""; $("task").hidden = true;
   poll(data.id);
 };
-async function poll(id) {
-  const res = await fetch("/runs/" + id);
-  const run = res.ok ? await res.json() : {status: "starting", history: []};
-  $("status").textContent = "Status: " + run.status;
+function show(run, label) {
+  $("status").textContent = label;
   $("steps").replaceChildren(...run.history.map(h => {
     const li = document.createElement("li"); li.textContent = h.step;
     if (h.detail) {
       li.className = "fail";
-      const d = document.createElement("details"), p = document.createElement("pre");
-      d.append("Show output", p); p.textContent = h.detail; li.append(d);
+      const d = document.createElement("details"), t = document.createElement("summary"), p = document.createElement("pre");
+      t.textContent = "Show output"; p.textContent = h.detail; d.append(t, p); li.append(d);
     }
     return li;
   }));
-  if (run.instruction) { $("task").hidden = false; $("task").textContent = run.instruction; }
-  if (run.result) $("score").textContent = "Model score: " + run.result.score + " (" + run.result.note + ")";
-  if (["done", "rejected", "error"].includes(run.status)) $("go").disabled = false;
-  else setTimeout(() => poll(id), 2000);
+  $("task").hidden = !run.instruction; $("task").textContent = run.instruction || "";
+  $("score").textContent = run.result ? "Model score: " + run.result.score + " (" + run.result.note + ")" : "";
+}
+$("saved").onclick = async () => {
+  const res = await fetch("/saved");
+  const run = await res.json();
+  if (!res.ok) return $("status").textContent = run.error;
+  clearTimeout(timer);
+  show(run, "Saved run from an earlier session (" + run.saved + "), not live");
+};
+async function poll(id) {
+  const res = await fetch("/runs/" + id);
+  const run = res.ok ? await res.json() : {status: "starting", history: []};
+  show(run, "Status: " + run.status + (run.model ? " | model: " + run.model : ""));
+  if (["done", "rejected", "error"].includes(run.status)) { $("go").disabled = false; $("saved").disabled = false; }
+  else timer = setTimeout(() => poll(id), 2000);
 }
 </script>

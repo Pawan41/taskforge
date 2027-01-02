@@ -1,7 +1,11 @@
 """Call any OpenAI-compatible chat API. Set LLM_BASE_URL, LLM_API_KEY, LLM_MODEL."""
 import json
 import os
+import time
+import urllib.error
 import urllib.request
+
+WAITS = (5, 15, 30, 60)  # seconds between retries when the service is busy
 
 
 def ask(prompt, model=None):
@@ -18,8 +22,18 @@ def ask(prompt, model=None):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req, timeout=300) as res:
-        return json.load(res)["choices"][0]["message"]["content"]
+    for wait in (*WAITS, None):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as res:
+                return json.load(res)["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as error:
+            if wait is None or error.code not in (429, 500, 502, 503, 504):
+                raise
+            time.sleep(wait)
+        except TimeoutError:
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def parse_json(text):

@@ -30,7 +30,8 @@ Never put your API key in a file or commit it. To host it, set HOST=0.0.0.0 and 
 3. Read the score at the bottom. 1 means the model passed all the new tests.
 4. Press Ctrl + C in the terminal to stop the server.
 
-A sample task produced by the agent is in `samples/task1`.
+Sample runs produced by the agent are in `samples/`. **View a saved run** shows the newest one without calling the AI service.
+If the service is busy, TaskForge retries automatically; if a run still fails, wait a few minutes.
 
 ## Troubleshooting
 | Error | Cause and fix |
