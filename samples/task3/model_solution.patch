@@ -1,0 +1,70 @@
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1307,8 +1307,46 @@
+         parser = self.make_parser(ctx)
+         opts, args, param_order = parser.parse_args(args=args)
+ 
+-        for param in iter_params_for_processing(param_order, self.get_params(ctx)):
++        params = self.get_params(ctx)
++        mutex_map: dict[str, set[str]] = {}
++        for p in params:
++            if isinstance(p, Option) and p.mutually_exclusive and p.name:
++                for target in p.mutually_exclusive:
++                    mutex_map.setdefault(p.name, set()).add(target)
++                    mutex_map.setdefault(target, set()).add(p.name)
++
++        provided_params: list[Parameter] = []
++
++        for param in iter_params_for_processing(param_order, params):
+             _, args = param.handle_parse_result(ctx, opts, args)
++
++            if not ctx.resilient_parsing and param.name:
++                source = ctx.get_parameter_source(param.name)
++                if source is not None and source != ParameterSource.DEFAULT:
++                    if param.name in mutex_map:
++                        for other in provided_params:
++                            if (
++                                other.name != param.name
++                                and other.name in mutex_map[param.name]
++                            ):
++                                from .exceptions import BadOptionUsage
++
++                                option_flag = (
++                                    param.opts[0]
++                                    if getattr(param, "opts", None)
++                                    else param.name
++                                )
++                                other_flag = (
++                                    other.opts[0]
++                                    if getattr(other, "opts", None)
++                                    else other.name
++                                )
++                                raise BadOptionUsage(
++                                    option_flag,
++                                    f"Option '{option_flag}' is mutually exclusive with '{other_flag}'.",
++                                    ctx=ctx,
++                                )
++                    provided_params.append(param)
+ 
+         # We now have all parameters' values into `ctx.params`, but the data may contain
+         # the `UNSET` sentinel.
+@@ -2899,6 +2937,7 @@
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        mutually_exclusive: cabc.Sequence[str] | None = None,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+@@ -3022,6 +3061,11 @@
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
++        self.mutually_exclusive: tuple[str, ...] = (
++            ()
++            if mutually_exclusive is None
++            else tuple(str(x) for x in mutually_exclusive)
++        )
+ 
+         if __debug__:
+             if deprecated and prompt:

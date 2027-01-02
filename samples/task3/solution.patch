@@ -1,0 +1,63 @@
+--- a/src/click/core.py
++++ b/src/click/core.py
+@@ -1304,11 +1304,42 @@
+         if not args and self.no_args_is_help and not ctx.resilient_parsing:
+             raise NoArgsIsHelpError(ctx)
+ 
++        from .exceptions import BadOptionUsage
++
+         parser = self.make_parser(ctx)
+         opts, args, param_order = parser.parse_args(args=args)
+ 
++        mutex_map: dict[str, set[str]] = {}
++        for param in self.get_params(ctx):
++            if isinstance(param, Option) and param.mutually_exclusive:
++                for other in param.mutually_exclusive:
++                    if other != param.name:
++                        mutex_map.setdefault(param.name, set()).add(other)
++                        mutex_map.setdefault(other, set()).add(param.name)
++
++        provided_params: dict[str, Parameter] = {}
++
+         for param in iter_params_for_processing(param_order, self.get_params(ctx)):
+             _, args = param.handle_parse_result(ctx, opts, args)
++
++            if not ctx.resilient_parsing and param.name:
++                source = ctx.get_parameter_source(param.name)
++                if source not in (ParameterSource.DEFAULT, None):
++                    if param.name in mutex_map:
++                        for other_name, other_param in provided_params.items():
++                            if other_name in mutex_map[param.name]:
++                                param_opt = param.opts[0] if param.opts else param.name
++                                other_opt = (
++                                    other_param.opts[0]
++                                    if other_param.opts
++                                    else other_param.name
++                                )
++                                raise BadOptionUsage(
++                                    param_opt,
++                                    f"Option '{param_opt}' is mutually exclusive with '{other_opt}'.",
++                                    ctx=ctx,
++                                )
++                    provided_params[param.name] = param
+ 
+         # We now have all parameters' values into `ctx.params`, but the data may contain
+         # the `UNSET` sentinel.
+@@ -2899,6 +2930,7 @@
+         show_choices: bool = True,
+         show_envvar: bool = False,
+         deprecated: bool | str = False,
++        mutually_exclusive: cabc.Sequence[str] | None = None,
+         **attrs: t.Any,
+     ) -> None:
+         if help:
+@@ -3022,6 +3054,9 @@
+         self.show_default = show_default
+         self.show_choices = show_choices
+         self.show_envvar = show_envvar
++        self.mutually_exclusive: tuple[str, ...] = (
++            tuple(mutually_exclusive) if mutually_exclusive is not None else ()
++        )
+ 
+         if __debug__:
+             if deprecated and prompt:
